@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudPulse — Order & Inventory Tracker</title>
+  <style>
+    :root {
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --bg: #eff6ff;
+      --badge-bg: #dbeafe;
+      --badge-text: #1e40af;
+    }
+    body.green {
+      --primary: #15803d;
+      --primary-dark: #14532d;
+      --bg: #f0fdf4;
+      --badge-bg: #dcfce7;
+      --badge-text: #166534;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 2rem 1rem;
+      background: var(--bg);
+      color: #1f2937;
+      transition: background 0.3s ease;
+    }
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+      overflow: hidden;
+    }
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    .badge {
+      background: var(--badge-bg);
+      color: var(--badge-text);
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    main { padding: 1.5rem; }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+    }
+    form {
+      display: grid;
+      grid-template-columns: 1fr 1fr 90px auto;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+    input {
+      padding: 0.6rem 0.75rem;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 0.6rem 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: var(--primary-dark); }
+    button.del-btn {
+      background: #dc2626;
+      padding: 0.3rem 0.6rem;
+      font-size: 0.8rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td {
+      text-align: left;
+      padding: 0.7rem 0.5rem;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    th { color: #6b7280; font-weight: 600; }
+    @media (max-width: 600px) {
+      form { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CloudPulse Order Tracker</h1>
+        <small id="cloud-label">Connecting to backend...</small>
+      </div>
+      <span class="badge" id="env-badge">LOADING...</span>
+    </header>
+
+    <main>
+      <div class="status-bar">
+        <span><strong>Health:</strong> <span id="health-status">Checking...</span></span>
+        <span><strong>Total Orders:</strong> <span id="order-count">0</span></span>
+      </div>
+
+      <form id="order-form">
+        <input type="text" id="customer" placeholder="Customer name" required />
+        <input type="text" id="item" placeholder="Item / Product" required />
+        <input type="number" id="qty" value="1" min="1" required />
+        <button type="submit">Add Order</button>
+      </form>
+
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Customer</th>
+            <th>Item</th>
+            <th>Qty</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="orders-body">
+          <tr><td colspan="5">Loading orders...</td></tr>
+        </tbody>
+      </table>
+    </main>
+  </div>
+
+  <script>
+    async function loadInfo() {
+      try {
+        const res = await fetch('/api/info');
+        const data = await res.json();
+        const isGreen = data.environment.toUpperCase() === 'GREEN';
+        document.body.className = isGreen ? 'green' : '';
+        document.getElementById('env-badge').textContent = `${data.environment} v${data.version}`;
+        document.getElementById('cloud-label').textContent = `Running on: ${data.cloud}`;
+      } catch (e) {
+        document.getElementById('env-badge').textContent = 'API ERROR';
+      }
+
+      try {
+        const h = await fetch('/health');
+        const hd = await h.json();
+        document.getElementById('health-status').textContent = `${hd.status} (DB: ${hd.db})`;
+      } catch {
+        document.getElementById('health-status').textContent = 'DOWN';
+      }
+    }
+
+    async function loadOrders() {
+      const tbody = document.getElementById('orders-body');
+      try {
+        const res = await fetch('/api/orders');
+        const orders = await res.json();
+        document.getElementById('order-count').textContent = orders.length;
+        if (!orders.length) {
+          tbody.innerHTML = '<tr><td colspan="5">No orders yet. Add one above!</td></tr>';
+          return;
+        }
+        tbody.innerHTML = orders.map(o => `
+          <tr>
+            <td>#${o.id}</td>
+            <td>${o.customer_name}</td>
+            <td>${o.item}</td>
+            <td>${o.quantity}</td>
+            <td><button class="del-btn" onclick="deleteOrder(${o.id})">Delete</button></td>
+          </tr>
+        `).join('');
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="5">Failed to load orders from API.</td></tr>';
+      }
+    }
+
+    document.getElementById('order-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const customer_name = document.getElementById('customer').value.trim();
+      const item = document.getElementById('item').value.trim();
+      const quantity = parseInt(document.getElementById('qty').value, 10) || 1;
+      await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer_name, item, quantity })
+      });
+      e.target.reset();
+      document.getElementById('qty').value = 1;
+      loadOrders();
+    });
+
+    async function deleteOrder(id) {
+      await fetch(`/api/orders/${id}`, { method: 'DELETE' });
+      loadOrders();
+    }
+
+    loadInfo();
+    loadOrders();
+  </script>
+</body>
+</html>
